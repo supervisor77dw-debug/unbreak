@@ -1,16 +1,21 @@
 import NextAuth from 'next-auth';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import { createClient } from '@supabase/supabase-js';
+import { ADMIN_AREA_ROLES } from '../../../lib/admin-roles';
 
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey, {
+const clientOptions = {
   auth: {
     autoRefreshToken: false,
     persistSession: false
   }
-});
+};
+
+// Only for database lookups. Never sign in on this client: supabase-js would then send the
+// user's token instead of the service role key with every following query.
+const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey, clientOptions);
 
 export const authOptions = {
   providers: [
@@ -27,7 +32,8 @@ export const authOptions = {
 
         try {
           // Authenticate with Supabase Auth (SSOT for credentials)
-          const { data, error } = await supabaseAdmin.auth.signInWithPassword({
+          const loginClient = createClient(supabaseUrl, supabaseServiceKey, clientOptions);
+          const { data, error } = await loginClient.auth.signInWithPassword({
             email: credentials.email,
             password: credentials.password,
           });
@@ -41,26 +47,29 @@ export const authOptions = {
             throw new Error('No user found');
           }
 
-          // Fetch metadata from admin_users (SSOT for metadata)
+          // admin_users decides who gets in. user_metadata is editable by the user
+          // and never grants rights.
           const { data: adminUser, error: adminError } = await supabaseAdmin
             .from('admin_users')
             .select('name, role, "isActive"')
             .eq('id', data.user.id)
             .single();
 
-          if (adminError) {
-            console.warn('[AUTH] admin_users lookup failed:', adminError.message);
-            // Fallback to user_metadata if admin_users not found
+          if (adminError || !adminUser) {
+            console.error('[AUTH] admin_users lookup failed:', adminError?.message || 'no entry');
+            throw new Error('No admin access for this account');
           }
 
-          // Check if user is active
-          if (adminUser && adminUser.isActive === false) {
+          if (adminUser.isActive === false) {
             throw new Error('User account is deactivated');
           }
 
-          // SSOT: admin_users for metadata, fallback to user_metadata
-          const displayName = adminUser?.name || data.user.user_metadata?.name || 'Admin';
-          const role = adminUser?.role || data.user.user_metadata?.role || 'ADMIN';
+          if (!ADMIN_AREA_ROLES.includes(adminUser.role)) {
+            throw new Error('No admin access for this account');
+          }
+
+          const displayName = adminUser.name || 'Admin';
+          const role = adminUser.role;
 
           console.log(`[AUTH] ✅ Login successful: ${data.user.email} (${role})`);
 

@@ -340,7 +340,9 @@ export default async function handler(req, res) {
         
         cartItems.push({
           product_id: item.product_id,
-          sku: item.sku || pricingResult.details?.sku || 'unknown',
+          sku: pricingResult.source === 'configurator_db'
+            ? pricingResult.details.sku
+            : item.sku || pricingResult.details?.sku || 'unknown',
           name: pricingResult.details?.name || item.name || 'Product',
           unit_price_cents: pricingResult.unit_amount_cents,
           quantity: item.quantity,
