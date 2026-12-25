@@ -10,7 +10,7 @@
  */
 
 import { createClient } from '@supabase/supabase-js';
-import sharp from 'sharp';
+import sharp from '../../../../lib/security/sharp.js';
 import crypto from 'crypto';
 import { computeCropRectOriginalPx } from '../../../../lib/crop-utils';
 import { requireAuth } from '../../../../lib/auth-helpers';
