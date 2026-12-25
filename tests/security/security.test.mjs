@@ -15,6 +15,7 @@ Object.assign(process.env, {
   STRIPE_SECRET_KEY_TEST: 'sk_test_value',
   STRIPE_CHECKOUT_MODE: 'test',
   NEXTAUTH_SECRET: 'test-only-secret',
+  DATABASE_URL: 'postgresql://u:p@localhost:1/db',
 });
 
 // ---------------------------------------------------------------- in-memory Supabase
@@ -190,3 +191,45 @@ test('a session without a role is not treated as admin', async () => {
 test('a session with role ADMIN is accepted', async () => {
   assert.equal((await sessionFor('ADMIN')).role, 'ADMIN');
 });
+
+// ---------------------------------------------------------------- rights per admin route
+const ALL = ['ADMIN', 'STAFF', 'SUPPORT'];
+const EDITORS = ['ADMIN', 'STAFF'];
+const routes = [
+  ['ordersList', 'GET', ALL],
+  ['orderDetail', 'GET', ALL],
+  ['orderDetail', 'PATCH', EDITORS],
+  ['ordersExport', 'GET', EDITORS],
+  ['stats', 'GET', ALL],
+  ['customersList', 'GET', ALL],
+  ['customerDetail', 'GET', ALL],
+  ['testCheckout', 'POST', ['ADMIN']],
+];
+
+async function call(route, method, role) {
+  const handler = require(`./${route}.cjs`).default;
+  const cookies = {};
+  if (role) {
+    cookies['next-auth.session-token'] = await encode({
+      token: { id: 'u1', email: 'u1@example.org', role }, secret: 'test-only-secret' });
+  }
+  const res = {
+    statusCode: 200,
+    status(code) { this.statusCode = code; return this; },
+    setHeader() {}, getHeader() {},
+    json() { return this; }, send() { return this; }, end() { return this; },
+  };
+  await handler({ method, headers: {}, cookies, query: { id: 'x' }, body: {} }, res);
+  return res.statusCode;
+}
+
+for (const [route, method, allowed] of routes) {
+  test(`${method} ${route}: only ${allowed.join(', ')}`, async () => {
+    assert.equal(await call(route, method), 401, 'without session');
+    for (const role of ALL) {
+      const status = await call(route, method, role);
+      if (allowed.includes(role)) assert.ok(![401, 403].includes(status), `${role} got ${status}`);
+      else assert.equal(status, 403, role);
+    }
+  });
+}

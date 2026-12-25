@@ -4,10 +4,10 @@
  * UPDATED: 2026-01-19 - Switched from admin_orders to simple_orders
  */
 
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '../../auth/[...nextauth]';
 import { createClient } from '@supabase/supabase-js';
 import { logDataSourceFingerprint } from '../../../../lib/dataSourceFingerprint';
+import { requireRole } from '../../../../lib/auth-helpers';
+import { ADMIN_AREA_ROLES, ORDER_EDIT_ROLES } from '../../../../lib/admin-roles';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -21,14 +21,9 @@ export default async function handler(req, res) {
     writeTables: req.method === 'PATCH' ? ['simple_orders'] : [],
   });
 
-  const session = await getServerSession(req, res, authOptions);
-
-  if (!session) {
-    return res.status(401).json({ 
-      error: 'UNAUTHORIZED',
-      message: 'Authentication required'
-    });
-  }
+  // Reading is open to the whole admin area, changing an order is not
+  const allowed = req.method === 'PATCH' ? ORDER_EDIT_ROLES : ADMIN_AREA_ROLES;
+  if (!(await requireRole(req, res, allowed))) return;
 
   const { id } = req.query;
 

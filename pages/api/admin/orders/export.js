@@ -1,15 +1,14 @@
-import { requireAuth } from '../../../../lib/auth-helpers';
 import prisma from '../../../../lib/prisma';
+import { requireRole } from '../../../../lib/auth-helpers';
+import { ORDER_EDIT_ROLES } from '../../../../lib/admin-roles';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const user = await requireAuth(req, res);
-  if (!user) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
+  const user = await requireRole(req, res, ORDER_EDIT_ROLES);
+  if (!user) return;
 
   try {
     const { format = 'csv' } = req.query;

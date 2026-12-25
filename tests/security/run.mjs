@@ -17,20 +17,26 @@ const entries = {
   checkout: 'pages/api/checkout/standard.js',
   nextauth: 'pages/api/auth/[...nextauth].js',
   authHelpers: 'lib/auth-helpers.js',
+  ordersList: 'pages/api/admin/orders/index.js',
+  orderDetail: 'pages/api/admin/orders/[id].js',
+  ordersExport: 'pages/api/admin/orders/export.js',
+  stats: 'pages/api/admin/stats.js',
+  customersList: 'pages/api/admin/customers/index.js',
+  customerDetail: 'pages/api/admin/customers/[id].js',
+  testCheckout: 'pages/api/admin/test-checkout.js',
 };
 
 const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-for (const [name, entry] of Object.entries(entries)) {
-  const args = [
-    '--yes', 'esbuild@0.25.0', entry,
-    '--bundle', '--platform=node', '--format=cjs', '--log-level=warning',
-    `--outfile=${join(out, `${name}.cjs`)}`,
-    `--alias:stripe=${join(here, 'fakes/stripe.cjs')}`,
-    '--external:@supabase/supabase-js', '--external:next-auth',
-  ];
-  const result = spawnSync(npx, args, { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' });
-  if (result.status !== 0) process.exit(result.status ?? 1);
-}
+// One esbuild call for all entries: starting npx once per handler is slow
+const build = spawnSync(npx, [
+  '--yes', 'esbuild@0.25.0',
+  ...Object.entries(entries).map(([name, entry]) => `${name}=${entry}`),
+  '--bundle', '--platform=node', '--format=cjs', '--log-level=warning',
+  `--outdir=${out}`, '--out-extension:.js=.cjs',
+  `--alias:stripe=${join(here, 'fakes/stripe.cjs')}`,
+  '--external:@supabase/supabase-js', '--external:next-auth',
+], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' });
+if (build.status !== 0) process.exit(build.status ?? 1);
 
 const result = spawnSync(process.execPath, ['--test', join(here, 'security.test.mjs')], {
   cwd: root,

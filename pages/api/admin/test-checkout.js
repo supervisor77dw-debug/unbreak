@@ -6,10 +6,9 @@
  * Version: 3.0.0 - Creates simple_orders entry first
  */
 
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '../auth/[...nextauth]';
 import { getStripeClient } from '../../../lib/stripe-config';
 import { createClient } from '@supabase/supabase-js';
+import { requireRole } from '../../../lib/auth-helpers';
 
 // Use localhost for dev, production URL otherwise
 const getBaseUrl = (req) => {
@@ -30,17 +29,11 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  // Require NextAuth session
-  const session = await getServerSession(req, res, authOptions);
-  
-  if (!session) {
-    return res.status(401).json({ 
-      error: 'Unauthorized',
-      message: 'Admin login required'
-    });
-  }
+  // Admin only: this route creates orders
+  const user = await requireRole(req, res, ['ADMIN']);
+  if (!user) return;
 
-  console.log('🔑 [ADMIN TEST CHECKOUT] User:', session.user?.email);
+  console.log('🔑 [ADMIN TEST CHECKOUT] User:', user.email);
 
   try {
     // Check if test key is available
@@ -77,8 +70,8 @@ export default async function handler(req, res) {
     const orderData = {
       // id is auto-generated UUID
       order_number: draftOrderNumber, // ← DRAFT prefix bypasses auto-generation trigger
-      customer_email: session.user?.email || 'admin@test.local',
-      customer_name: session.user?.name || 'Admin Test',
+      customer_email: user.email || 'admin@test.local',
+      customer_name: user.name || 'Admin Test',
       product_sku: 'TEST-ADMIN-ORDER',
       // Note: product_name column doesn't exist in simple_orders, item name is in items array
       quantity: 1,
@@ -140,7 +133,7 @@ export default async function handler(req, res) {
           quantity: 1,
         },
       ],
-      customer_email: session.user?.email,
+      customer_email: user.email,
       // Collect shipping address in Stripe Checkout
       shipping_address_collection: {
         allowed_countries: ['DE', 'AT', 'CH'],
@@ -150,7 +143,7 @@ export default async function handler(req, res) {
       metadata: {
         order_id: orderId,
         source: 'admin_test_checkout',
-        admin_email: session.user?.email,
+        admin_email: user.email,
         test_mode: 'true',
       },
     });

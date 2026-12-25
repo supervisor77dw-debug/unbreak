@@ -5,9 +5,9 @@
  */
 
 import { getSupabaseAdmin } from '../../../../lib/supabase';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../auth/[...nextauth]';
 import { logDataSourceFingerprint } from '../../../../lib/dataSourceFingerprint';
+import { requireRole } from '../../../../lib/auth-helpers';
+import { ADMIN_AREA_ROLES } from '../../../../lib/admin-roles';
 
 export default async function handler(req, res) {
   // Log data source fingerprint
@@ -17,10 +17,7 @@ export default async function handler(req, res) {
   });
 
   // Session-based auth (consistent with other admin APIs)
-  const session = await getServerSession(req, res, authOptions);
-  if (!session || !session.user) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
+  if (!(await requireRole(req, res, ADMIN_AREA_ROLES))) return;
 
   const { id } = req.query; // id is the customer email
 

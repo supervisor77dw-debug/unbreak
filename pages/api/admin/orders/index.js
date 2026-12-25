@@ -4,9 +4,10 @@
  * UPDATED: 2026-01-19 - Switched from admin_orders to simple_orders
  */
 
-import { requireAuth } from '../../../../lib/auth-helpers';
 import { createClient } from '@supabase/supabase-js';
 import { logDataSourceFingerprint } from '../../../../lib/dataSourceFingerprint';
+import { requireRole } from '../../../../lib/auth-helpers';
+import { ADMIN_AREA_ROLES } from '../../../../lib/admin-roles';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -24,10 +25,8 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const user = await requireAuth(req, res);
-  if (!user) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
+  const user = await requireRole(req, res, ADMIN_AREA_ROLES);
+  if (!user) return;
 
   try {
     const {
