@@ -6,7 +6,7 @@ import { ADMIN_AREA_ROLES } from '../../../lib/admin-roles';
 export default async function handler(req, res) {
   // Log data source fingerprint
   logDataSourceFingerprint('admin_stats_api', {
-    readTables: ['simple_orders', 'tickets'],
+    readTables: ['simple_orders', 'admin_tickets'],
     writeTables: [],
   });
 
@@ -50,24 +50,17 @@ export default async function handler(req, res) {
       .lt('created_at', todayStart.toISOString());
     console.log('[ADMIN STATS] Orders yesterday:', ordersYesterday);
 
-    // Open tickets (placeholder - tickets table may not exist)
+    // Open tickets live in admin_tickets; imported here so that a database problem only affects this number
     let openTickets = 0;
     let newTicketsToday = 0;
     try {
-      const { count: ticketCount } = await supabase
-        .from('tickets')
-        .select('*', { count: 'exact', head: true })
-        .in('status', ['OPEN', 'IN_PROGRESS']);
-      openTickets = ticketCount || 0;
-
-      const { count: newTicketCount } = await supabase
-        .from('tickets')
-        .select('*', { count: 'exact', head: true })
-        .gte('created_at', todayStart.toISOString());
-      newTicketsToday = newTicketCount || 0;
-      console.log('[ADMIN STATS] Tickets - open:', openTickets, 'new today:', newTicketsToday);
+      const { default: prisma } = await import('../../../lib/prisma');
+      openTickets = await prisma.ticket.count({ where: { status: { notIn: ['RESOLVED', 'CLOSED'] } } });
+      const midnight = new Date();
+      midnight.setHours(0, 0, 0, 0);
+      newTicketsToday = await prisma.ticket.count({ where: { createdAt: { gte: midnight } } });
     } catch (err) {
-      console.log('[ADMIN STATS] Tickets table not available');
+      console.log('[ADMIN STATS] Tickets not available');
     }
 
     // Revenue today (paid orders - status='paid' OR paid_at IS NOT NULL)

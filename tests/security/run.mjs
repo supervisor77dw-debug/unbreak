@@ -38,6 +38,7 @@ const build = spawnSync(npx, [
   `--outdir=${out}`, '--out-extension:.js=.cjs',
   `--alias:stripe=${join(here, 'fakes/stripe.cjs')}`,
   '--external:@supabase/supabase-js', '--external:next-auth',
+  '--external:@prisma/client', '--external:@prisma/adapter-pg', '--external:pg',
 ], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' });
 if (build.status !== 0) process.exit(build.status ?? 1);
 

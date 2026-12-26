@@ -1,188 +1,81 @@
 /**
- * ADMIN API: Tickets Management
- * 
- * GET /api/admin/tickets
- * - List all tickets with filtering
- * - Search by ticket number, customer email
- * - Filter by status, priority, category
- * 
- * POST /api/admin/tickets
- * - Create new ticket
- * 
- * Requires: admin, ops, or support role
+ * ADMIN API: Tickets (tables admin_tickets, admin_customers)
+ *
+ * GET  list with search, status and priority filter
+ * POST record a customer request by hand. Sends no mail.
+ *
+ * Requires: ADMIN, STAFF or SUPPORT
  */
-
-import { createClient } from '@supabase/supabase-js';
+import prisma from '../../../lib/prisma';
 import { requireRole } from '../../../lib/auth-helpers';
 import { ADMIN_AREA_ROLES } from '../../../lib/admin-roles';
-
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
-);
+import { TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES, cleanText, isOneOf } from '../../../lib/tickets';
 
 export default async function handler(req, res) {
-  // Require admin/ops/support authentication
-  const authResult = await requireRole(req, res, ADMIN_AREA_ROLES);
-  if (!authResult) return;
+  const user = await requireRole(req, res, ADMIN_AREA_ROLES);
+  if (!user) return;
 
-  if (req.method === 'GET') {
-    return handleGetTickets(req, res);
-  }
-
-  if (req.method === 'POST') {
-    return handleCreateTicket(req, res, authResult);
-  }
-
-  return res.status(405).json({ error: 'Method not allowed' });
-}
-
-/**
- * GET /api/admin/tickets
- * List tickets with filters and pagination
- */
-async function handleGetTickets(req, res) {
   try {
-    const {
-      search = '',
-      status = '',
-      priority = '',
-      category = '',
-      assigned_to = '',
-      page = '1',
-      limit = '50',
-      sort_by = 'created_at',
-      sort_order = 'desc',
-    } = req.query;
-
-    const offset = (parseInt(page) - 1) * parseInt(limit);
-
-    // Build query
-    let query = supabase
-      .from('tickets')
-      .select(`
-        *,
-        customer:customers(id, email, name),
-        assigned_user:profiles!tickets_assigned_to_fkey(id, email, display_name),
-        created_by_user:profiles!tickets_created_by_fkey(id, email, display_name)
-      `, { count: 'exact' });
-
-    // Search filter (ticket_number or customer email)
-    if (search) {
-      query = query.or(`ticket_number.ilike.%${search}%,customer_email.ilike.%${search}%,subject.ilike.%${search}%`);
-    }
-
-    // Status filter
-    if (status) {
-      query = query.eq('status', status);
-    }
-
-    // Priority filter
-    if (priority) {
-      query = query.eq('priority', priority);
-    }
-
-    // Category filter
-    if (category) {
-      query = query.eq('category', category);
-    }
-
-    // Assigned to filter
-    if (assigned_to) {
-      query = query.eq('assigned_to', assigned_to);
-    }
-
-    // Sorting
-    query = query.order(sort_by, { ascending: sort_order === 'asc' });
-
-    // Pagination
-    query = query.range(offset, offset + parseInt(limit) - 1);
-
-    const { data: tickets, error, count } = await query;
-
-    if (error) {
-      console.error('❌ [TICKETS API] Query failed:', error);
-      return res.status(500).json({ error: 'Failed to fetch tickets' });
-    }
-
-    // Calculate pagination metadata
-    const totalPages = Math.ceil(count / parseInt(limit));
-    const hasMore = parseInt(page) < totalPages;
-
-    return res.status(200).json({
-      success: true,
-      tickets: tickets || [],
-      pagination: {
-        page: parseInt(page),
-        limit: parseInt(limit),
-        total: count,
-        totalPages,
-        hasMore,
-      },
-    });
-
+    if (req.method === 'GET') return await list(req, res);
+    if (req.method === 'POST') return await create(req, res);
+    return res.status(405).json({ error: 'Method not allowed' });
   } catch (error) {
-    console.error('❌ [TICKETS API] Error:', error);
+    console.error('❌ [TICKETS API]', error.code || error.name);
     return res.status(500).json({ error: 'Internal server error' });
   }
 }
 
-/**
- * POST /api/admin/tickets
- * Create new ticket
- */
-async function handleCreateTicket(req, res, authResult) {
-  try {
-    const {
-      customer_id,
-      customer_email,
-      subject,
-      description,
-      priority = 'medium',
-      category = 'general',
-      order_id,
-    } = req.body;
+async function list(req, res) {
+  const { status, priority } = req.query;
+  if (status && !isOneOf(status, TICKET_STATUSES)) return res.status(400).json({ error: 'Invalid status' });
+  if (priority && !isOneOf(priority, TICKET_PRIORITIES)) return res.status(400).json({ error: 'Invalid priority' });
+  const search = cleanText(req.query.search, 200);
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
 
-    // Validation
-    if (!subject || !description) {
-      return res.status(400).json({ error: 'Subject and description are required' });
-    }
-
-    if (!customer_email && !customer_id) {
-      return res.status(400).json({ error: 'Customer email or ID is required' });
-    }
-
-    // Create ticket
-    const { data: ticket, error } = await supabase
-      .from('tickets')
-      .insert({
-        customer_id,
-        customer_email: customer_email?.toLowerCase(),
-        subject,
-        description,
-        priority,
-        category,
-        status: 'open',
-        order_id,
-        created_by: authResult.user.id,
-      })
-      .select()
-      .single();
-
-    if (error) {
-      console.error('❌ [TICKETS API] Create failed:', error);
-      return res.status(500).json({ error: 'Failed to create ticket' });
-    }
-
-    console.log('✅ [TICKETS API] Ticket created:', ticket.ticket_number);
-
-    return res.status(201).json({
-      success: true,
-      ticket,
-    });
-
-  } catch (error) {
-    console.error('❌ [TICKETS API] Error:', error);
-    return res.status(500).json({ error: 'Internal server error' });
+  const where = {};
+  if (status) where.status = status;
+  if (priority) where.priority = priority;
+  if (search) {
+    const contains = { contains: search, mode: 'insensitive' };
+    where.OR = [{ subject: contains }, { customer: { email: contains } }, { customer: { name: contains } }];
   }
+
+  const total = await prisma.ticket.count({ where });
+  const tickets = await prisma.ticket.findMany({
+    where,
+    orderBy: { createdAt: 'desc' },
+    skip: (page - 1) * limit,
+    take: limit,
+    include: { customer: { select: { email: true, name: true } } },
+  });
+  return res.status(200).json({ tickets, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } });
+}
+
+async function create(req, res) {
+  const body = req.body || {};
+  const email = cleanText(body.customer_email, 254)?.toLowerCase();
+  const name = cleanText(body.customer_name, 200);
+  const subject = cleanText(body.subject, 200);
+  const message = cleanText(body.message, 10000);
+  const type = body.type ?? 'QUESTION';
+  const priority = body.priority ?? 'NORMAL';
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Bitte eine gültige E-Mail-Adresse angeben' });
+  }
+  if (!subject || !message) {
+    return res.status(400).json({ error: 'Betreff (bis 200 Zeichen) und Anliegen (bis 10000 Zeichen) sind nötig' });
+  }
+  if (!isOneOf(type, TICKET_TYPES) || !isOneOf(priority, TICKET_PRIORITIES)) {
+    return res.status(400).json({ error: 'Invalid type or priority' });
+  }
+
+  // update: {} leaves an existing customer record untouched
+  const customer = await prisma.customer.upsert({ where: { email }, update: {}, create: { email, name } });
+  const ticket = await prisma.ticket.create({
+    data: { customerId: customer.id, subject, message, type, priority },
+    select: { id: true },
+  });
+  return res.status(201).json({ ticket });
 }
