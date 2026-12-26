@@ -48,11 +48,6 @@ export default function AdminLayout({ children }) {
               <span className="icon">👥</span> Kunden
             </Link>
           </li>
-          <li>
-            <Link href="/admin/tickets" className={isActive('/admin/tickets') ? 'active' : ''}>
-              <span className="icon">🎫</span> Anfragen
-            </Link>
-          </li>
           {canViewUsers && (
             <li>
               <Link href="/admin/users" className={isActive('/admin/users') ? 'active' : ''}>

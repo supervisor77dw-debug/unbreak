@@ -67,12 +67,6 @@ export default function AdminDashboard() {
             </div>
 
             <div className="admin-stat-card">
-              <div className="stat-label">Offene Tickets</div>
-              <div className="stat-value">{stats.openTickets || 0}</div>
-              <div className="stat-change">{stats.ticketsChange || 0} heute neu</div>
-            </div>
-
-            <div className="admin-stat-card">
               <div className="stat-label">Umsatz (Heute)</div>
               <div className="stat-value">€{((stats.revenueToday || 0) / 100).toFixed(2)}</div>
               <div className="stat-change positive">+{stats.revenueChange || 0}%</div>
@@ -96,10 +90,6 @@ export default function AdminDashboard() {
             <Link href="/admin/orders?fulfillment=NEW" className="action-button">
               <span className="icon">⚡</span>
               <span>Neue Bestellungen bearbeiten</span>
-            </Link>
-            <Link href="/admin/tickets?status=OPEN" className="action-button">
-              <span className="icon">💬</span>
-              <span>Offene Tickets anzeigen</span>
             </Link>
             <Link href="/admin/orders?fulfillment=PROCESSING" className="action-button">
               <span className="icon">📮</span>
