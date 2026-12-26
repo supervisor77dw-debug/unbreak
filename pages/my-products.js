@@ -5,8 +5,8 @@ export default function MyProducts() {
   const router = useRouter();
 
   useEffect(() => {
-    // Redirect to unified backend
-    router.replace('/backend/products');
+    // Redirect to the admin area
+    router.replace('/admin/products');
   }, []);
 
   return null;

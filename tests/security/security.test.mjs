@@ -204,6 +204,10 @@ const routes = [
   ['customersList', 'GET', ALL],
   ['customerDetail', 'GET', ALL],
   ['testCheckout', 'POST', ['ADMIN']],
+  // tickets must follow admin_users (session role), not the legacy profiles.role
+  ['ticketsList', 'GET', ALL],
+  ['ticketDetail', 'GET', ALL],
+  ['ticketMessages', 'POST', ALL],
 ];
 
 async function call(route, method, role) {

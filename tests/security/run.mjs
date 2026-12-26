@@ -24,6 +24,9 @@ const entries = {
   customersList: 'pages/api/admin/customers/index.js',
   customerDetail: 'pages/api/admin/customers/[id].js',
   testCheckout: 'pages/api/admin/test-checkout.js',
+  ticketsList: 'pages/api/admin/tickets.js',
+  ticketDetail: 'pages/api/admin/tickets/[id].js',
+  ticketMessages: 'pages/api/admin/tickets/[id]/messages.js',
 };
 
 const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';

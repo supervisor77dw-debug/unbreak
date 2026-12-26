@@ -11,7 +11,8 @@
  */
 
 import { createClient } from '@supabase/supabase-js';
-import { requireAdminAuth } from '../../../../lib/auth-helpers';
+import { requireRole } from '../../../../lib/auth-helpers';
+import { ADMIN_AREA_ROLES } from '../../../../lib/admin-roles';
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -23,7 +24,7 @@ const VALID_PRIORITIES = ['low', 'medium', 'high', 'urgent'];
 
 export default async function handler(req, res) {
   // Require admin/ops/support authentication
-  const authResult = await requireAdminAuth(req, res, ['admin', 'ops', 'support']);
+  const authResult = await requireRole(req, res, ADMIN_AREA_ROLES);
   if (!authResult) return;
 
   const { id } = req.query;

@@ -84,7 +84,18 @@ const nextConfig = {
       // Old redirect from products.js moved here to avoid route conflict
       {
         source: '/admin/products-legacy',
-        destination: '/backend/products?filter=pending',
+        destination: '/admin/products',
+        permanent: false,
+      },
+      // The old /backend area was removed; /admin is the only back office
+      {
+        source: '/backend',
+        destination: '/admin',
+        permanent: false,
+      },
+      {
+        source: '/backend/:path*',
+        destination: '/admin',
         permanent: false,
       },
     ];
