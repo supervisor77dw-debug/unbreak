@@ -16,6 +16,7 @@ export default function TicketsPage() {
   const router = useRouter();
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('');
@@ -23,14 +24,18 @@ export default function TicketsPage() {
 
   const fetchTickets = async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const params = new URLSearchParams({ page: pagination.page, limit: pagination.limit, search, status: statusFilter, priority: priorityFilter });
       const response = await fetch(`/api/admin/tickets?${params}`);
       const data = await response.json();
+      // Keep the pagination state: an error answer has none and rendering would crash
+      if (!response.ok) throw new Error(`Tickets API answered ${response.status}`);
       setTickets(data.tickets || []);
       setPagination(data.pagination);
     } catch (err) {
       console.error('Error:', err);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -66,7 +71,9 @@ export default function TicketsPage() {
           </select>
         </div>
 
-        {loading ? <p style={{ color: '#888' }}>Loading...</p> : (
+        {loading ? <p style={{ color: '#888' }}>Loading...</p> : loadError ? (
+          <p role="alert" style={{ color: '#f87171', padding: '20px' }}>Tickets konnten nicht geladen werden.</p>
+        ) : (
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', background: '#1a1a1a', borderRadius: '8px' }}>
               <thead>
