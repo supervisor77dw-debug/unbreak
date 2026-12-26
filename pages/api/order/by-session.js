@@ -11,6 +11,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { logDataSourceFingerprint } from '../../../lib/dataSourceFingerprint';
+import { maskEmail } from '../../../lib/utils/maskPii';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -35,12 +36,12 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'session_id parameter required' });
   }
 
-  if (!session_id.startsWith('cs_')) {
+  if (typeof session_id !== 'string' || !session_id.startsWith('cs_')) {
     return res.status(400).json({ error: 'Invalid session_id format' });
   }
 
   try {
-    console.log(`[ORDER_BY_SESSION] Looking up order in simple_orders for session: ${session_id}`);
+    console.log(`[ORDER_BY_SESSION] Looking up order in simple_orders for session: ${session_id.slice(0, 12)}…`);
 
     // SSOT: Query simple_orders (Supabase)
     const { data: order, error } = await supabase
@@ -51,7 +52,7 @@ export default async function handler(req, res) {
 
     if (error || !order) {
       // Order not yet created - webhook may still be processing
-      console.log(`[ORDER_BY_SESSION] ⏳ Order not found yet for session: ${session_id}`);
+      console.log(`[ORDER_BY_SESSION] ⏳ Order not found yet for session: ${session_id.slice(0, 12)}…`);
       return res.status(200).json({
         found: false,
         session_id,
@@ -62,6 +63,9 @@ export default async function handler(req, res) {
     // Generate order number from ID if not set
     const orderNumber = order.order_number || `UO-${order.id.substring(0, 8).toUpperCase()}`;
 
+    // No login here: whoever holds the link only gets a masked address
+    const maskedEmail = order.customer_email ? maskEmail(order.customer_email) : null;
+
     // Order found
     console.log(`[ORDER_BY_SESSION] ✅ Found order: ${orderNumber}`);
     return res.status(200).json({
@@ -71,7 +75,7 @@ export default async function handler(req, res) {
       status_payment: order.status?.toUpperCase() || 'PENDING',
       status_fulfillment: order.fulfillment_status?.toUpperCase() || 'NEW',
       total_amount_cents: order.total_amount_cents,
-      customer_email: order.customer_email,
+      customer_email: maskedEmail,
       currency: order.currency || 'EUR',
       email_sent: !!order.customer_email_sent_at,
       email_status: order.email_status,
@@ -82,7 +86,7 @@ export default async function handler(req, res) {
         orderNumber: orderNumber,
         statusPayment: order.status?.toUpperCase() || 'PENDING',
         statusFulfillment: order.fulfillment_status?.toUpperCase() || 'NEW',
-        email: order.customer_email,
+        email: maskedEmail,
         totalGross: order.total_amount_cents,
         currency: order.currency || 'EUR',
         emailSent: !!order.customer_email_sent_at,
@@ -95,9 +99,7 @@ export default async function handler(req, res) {
     console.error('[ORDER_BY_SESSION] Database error:', error);
     console.error('[ORDER_BY_SESSION] Error details:', error.message);
     return res.status(500).json({ 
-      error: 'Failed to retrieve order',
-      message: error.message,
-      code: error.code
+      error: 'Failed to retrieve order'
     });
   }
 }

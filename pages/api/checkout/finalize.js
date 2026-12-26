@@ -212,7 +212,7 @@ export default async function handler(req, res) {
       order_id: order.id,
       order_number: order.order_number,
       total_amount_cents: order.total_amount_cents,
-      customer_email: updateData.customer_email,
+      customer_email: updateData.customer_email ? maskEmail(updateData.customer_email) : null,
       cleared: true,
       message: 'Payment verified, order finalized',
       order: {
@@ -221,8 +221,7 @@ export default async function handler(req, res) {
         total_amount_cents: order.total_amount_cents,
         currency: order.currency,
         status: 'paid',
-        customer_email: updateData.customer_email,
-        customer_name: updateData.customer_name,
+        customer_email: updateData.customer_email ? maskEmail(updateData.customer_email) : null,
       },
     });
 
