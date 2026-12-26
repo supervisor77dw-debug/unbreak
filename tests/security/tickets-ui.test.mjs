@@ -1,7 +1,7 @@
 // The real operating sequence in the built app: real session cookie, real APIs, real Prisma on an
 // in-memory Postgres (PGlite). Fake data only.
 // Usage: next build, then next start -p 3917 with NEXTAUTH_SECRET=test-only and
-// DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5458/postgres?sslmode=disable and
+// DATABASE_URL=postgresql://postgres@127.0.0.1:5458/postgres?sslmode=disable and
 // NODE_OPTIONS="--require ./tests/security/fixtures/one-db-connection.cjs", then
 //   node --test tests/security/tickets-ui.test.mjs        (SHOTS=<dir> saves screenshots)
 import assert from 'node:assert/strict';

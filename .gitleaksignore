@@ -1,0 +1,4 @@
+# Two loopback placeholders of the in-memory test database in 8eef62a (no real credential).
+# Exact fingerprints only; the lines themselves are fixed.
+8eef62ac1b809c81db0f89a598cf29fee167c117:tests/security/tickets-ui.test.mjs:postgres-url-with-password:4
+8eef62ac1b809c81db0f89a598cf29fee167c117:tests/security/tickets.test.mjs:postgres-url-with-password:17

@@ -14,7 +14,7 @@ Object.assign(process.env, {
   SUPABASE_URL: 'https://example.supabase.co', NEXT_PUBLIC_SUPABASE_URL: 'https://example.supabase.co',
   SUPABASE_SERVICE_ROLE_KEY: 'test-only', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'test-only',
   NEXTAUTH_SECRET: 'test-only-secret',
-  DATABASE_URL: `postgresql://postgres:postgres@127.0.0.1:${PORT}/postgres?sslmode=disable`,
+  DATABASE_URL: `postgresql://postgres@127.0.0.1:${PORT}/postgres?sslmode=disable`,
 });
 
 const require = createRequire(join(process.env.TICKET_BUILD, 'x.cjs'));
