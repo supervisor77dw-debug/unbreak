@@ -27,6 +27,10 @@ const entries = {
   ticketsList: 'pages/api/admin/tickets.js',
   ticketDetail: 'pages/api/admin/tickets/[id].js',
   ticketMessages: 'pages/api/admin/tickets/[id]/messages.js',
+  designs: 'pages/api/admin/designs.js',
+  components: 'pages/api/admin/components.js',
+  production: 'pages/api/admin/production.js',
+  productionItem: 'pages/api/admin/production/[id].js',
 };
 
 const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';

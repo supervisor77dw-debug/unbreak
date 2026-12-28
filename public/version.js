@@ -22,12 +22,7 @@
     if (storedVersion !== CURRENT_VERSION && !cacheCleared) {
       console.log(`🔄 Version update detected: ${storedVersion || 'none'} → ${CURRENT_VERSION}`);
       
-      // Clear localStorage (except language preference)
-      const lang = localStorage.getItem('unbreakone_lang');
-      localStorage.clear();
-      if (lang) {
-        localStorage.setItem('unbreakone_lang', lang);
-      }
+      // localStorage stays: it holds the sign-in and the cart
       localStorage.setItem(VERSION_KEY, CURRENT_VERSION);
       
       // Mark cache as cleared for this session

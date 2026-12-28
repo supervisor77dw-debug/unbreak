@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useSession, getSession } from 'next-auth/react';
+import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import AdminLayout from '../../../components/AdminLayout';
@@ -14,10 +14,7 @@ export default function SavedDesignsPage() {
   const fetchDesigns = async () => {
     setLoading(true);
     try {
-      const session = await getSession();
-      const res = await fetch(`/api/admin/designs?search=${encodeURIComponent(search)}`, {
-        headers: { 'Authorization': `Bearer ${session?.accessToken}` }
-      });
+      const res = await fetch(`/api/admin/designs?search=${encodeURIComponent(search)}`);
       const data = await res.json();
       setDesigns(data.designs || []);
     } catch (err) {

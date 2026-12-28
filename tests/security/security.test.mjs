@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 
 for (const level of ['log', 'info', 'warn', 'error']) console[level] = () => {};
 
@@ -237,3 +239,71 @@ for (const [route, method, allowed] of routes) {
     }
   });
 }
+
+// ---------------------------------------------------------------- Verwaltung: Designs, Komponenten, Produktion
+async function adminCall(name, { method = 'GET', role, query = {}, body, headers = {} } = {}) {
+  const cookies = {};
+  if (role) cookies['next-auth.session-token'] = await encode({
+    token: { id: 'u1', name: 'Syn', email: 'a@example.invalid', role }, secret: 'test-only-secret' });
+  const res = {
+    statusCode: 200,
+    status(code) { this.statusCode = code; return this; },
+    setHeader() {}, getHeader() {},
+    json(value) { this.body = value; return this; }, end() { return this; },
+  };
+  await require(`./${name}.cjs`).default({ method, headers, cookies, query, body }, res);
+  return res.statusCode;
+}
+
+for (const name of ['designs', 'components', 'production']) {
+  test(`${name}: signed-in admin area roles can read`, async () => {
+    for (const role of ['ADMIN', 'STAFF', 'SUPPORT']) assert.equal(await adminCall(name, { role }), 200, role);
+  });
+  test(`${name}: no session, other role or a bare bearer token is rejected`, async () => {
+    assert.equal(await adminCall(name), 401);
+    assert.equal(await adminCall(name, { role: 'USER' }), 401);
+    assert.equal(await adminCall(name, { headers: { authorization: 'Bearer anything' } }), 401);
+  });
+}
+
+test('production status can be changed by ADMIN and STAFF only', async () => {
+  db.tables.production_queue = [{ id: 'q1', production_status: 'pending' }];
+  const patch = role => adminCall('productionItem', { method: 'PATCH', role, query: { id: 'q1' }, body: { production_status: 'completed' } });
+  assert.equal(await patch('ADMIN'), 200);
+  assert.equal(await patch('STAFF'), 200);
+  assert.equal(await patch('SUPPORT'), 403);
+  assert.equal(await patch(), 401);
+});
+
+// ---------------------------------------------------------------- version.js keeps browser data
+function visit(stored) {
+  const store = initial => ({
+    data: { ...initial },
+    getItem(k) { return k in this.data ? this.data[k] : null; },
+    setItem(k, v) { this.data[k] = String(v); },
+    removeItem(k) { delete this.data[k]; },
+    clear() { this.data = {}; },
+  });
+  let reloads = 0;
+  const context = {
+    localStorage: store(stored), sessionStorage: store({}), console: { log() {} }, URLSearchParams,
+    document: { readyState: 'complete', querySelectorAll: () => [], addEventListener() {} },
+    window: { location: { hostname: 'localhost', search: '', reload() { reloads++; } } },
+  };
+  vm.runInNewContext(readFileSync('public/version.js', 'utf8'), context);
+  return { data: context.localStorage.data, reloads };
+}
+const kept = { 'sb-project-auth-token': 'session', unbreak_cart: '[1]', unbreakone_lang: 'en' };
+
+test('a first visit keeps the sign-in, the cart and the language', () => {
+  const { data, reloads } = visit(kept);
+  for (const [key, value] of Object.entries(kept)) assert.equal(data[key], value, key);
+  assert.ok(data.unbreakone_version);
+  assert.equal(reloads, 0);
+});
+
+test('a new version reloads the page once and keeps the sign-in and the cart', () => {
+  const { data, reloads } = visit({ ...kept, unbreakone_version: '0.0.1' });
+  for (const [key, value] of Object.entries(kept)) assert.equal(data[key], value, key);
+  assert.equal(reloads, 1);
+});

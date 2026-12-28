@@ -1,48 +1,17 @@
 import { createClient } from '@supabase/supabase-js';
+import { requireRole } from '../../../../lib/auth-helpers';
+import { ADMIN_AREA_ROLES } from '../../../../lib/admin-roles';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
-async function requireAdminAuth(req, allowedRoles = ['admin', 'ops']) {
-  const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith('Bearer ')) {
-    return { authorized: false, error: 'Missing authorization header' };
-  }
-
-  const token = authHeader.substring(7);
-  const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-
-  if (authError || !user) {
-    return { authorized: false, error: 'Invalid token' };
-  }
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role, is_active')
-    .eq('id', user.id)
-    .single();
-
-  if (!profile?.is_active) {
-    return { authorized: false, error: 'User is not active' };
-  }
-
-  const userRole = profile.role?.toLowerCase();
-  if (!allowedRoles.includes(userRole)) {
-    return { authorized: false, error: 'Insufficient permissions' };
-  }
-
-  return { authorized: true, user, profile };
-}
-
 const VALID_STATUSES = ['pending', 'in_production', 'quality_check', 'completed', 'on_hold', 'cancelled'];
 
 export default async function handler(req, res) {
-  const authResult = await requireAdminAuth(req, ['admin', 'ops']);
-  if (!authResult.authorized) {
-    return res.status(401).json({ error: authResult.error });
-  }
+  // Same sign-in as the rest of /admin (NextAuth session); SUPPORT may only read
+  if (!(await requireRole(req, res, ['ADMIN', 'STAFF']))) return;
 
   const { id } = req.query;
 

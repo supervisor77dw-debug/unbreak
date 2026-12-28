@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useSession, getSession } from 'next-auth/react';
+import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/router';
 import Head from 'next/head';
 import AdminLayout from '../../../components/AdminLayout';
@@ -19,10 +19,7 @@ export default function ProductionQueuePage() {
   const fetchQueue = async () => {
     setLoading(true);
     try {
-      const session = await getSession();
-      const res = await fetch(`/api/admin/production?status=${statusFilter}`, {
-        headers: { 'Authorization': `Bearer ${session?.accessToken}` }
-      });
+      const res = await fetch(`/api/admin/production?status=${statusFilter}`);
       const data = await res.json();
       setItems(data.items || []);
     } catch (err) {
@@ -34,12 +31,10 @@ export default function ProductionQueuePage() {
 
   const updateStatus = async (id, newStatus) => {
     try {
-      const session = await getSession();
       await fetch(`/api/admin/production/${id}`, {
         method: 'PATCH',
         headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session?.accessToken}`
+          'Content-Type': 'application/json'
         },
         body: JSON.stringify({ production_status: newStatus })
       });
