@@ -3,6 +3,7 @@ import { useRouter } from 'next/router';
 import Head from 'next/head';
 import { getCart } from '../lib/cart';
 import { ts } from '../lib/i18n-shop';
+import { mailState, orderSaved } from '../lib/orders/mailNotice';
 
 export default function Success() {
   const router = useRouter();
@@ -185,7 +186,7 @@ export default function Success() {
           <h1 style={styles.title}>{ts('success.success.heading')}</h1>
           
           <p style={styles.message}>
-            {ts('success.success.message')}
+            {ts(orderSaved(orderData) ? 'success.success.saved' : 'success.success.message')}
           </p>
 
           {(orderData?.order_number || orderData?.order_id) && (
@@ -212,7 +213,7 @@ export default function Success() {
           <div style={styles.nextSteps}>
             <h3 style={styles.nextStepsTitle}>{ts('success.nextSteps.title')}</h3>
             <ul style={styles.stepsList}>
-              <li>{ts('success.nextSteps.step1')}</li>
+              <li data-mail-state={mailState(orderData)}>{ts(`success.mail.${mailState(orderData)}`)}</li>
               <li>{ts('success.nextSteps.step2')}</li>
               <li>{ts('success.nextSteps.step3')}</li>
               <li>{ts('success.nextSteps.step4')}</li>
