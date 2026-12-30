@@ -70,6 +70,9 @@ const nextConfig = {
       : 'https://unbreak-one.com/shop';
     
     return [
+      // pages/success.js hides public/success.html (404 on the live site); payments started with the
+      // old address still come back to it. The query string is carried over.
+      { source: '/success.html', destination: '/success', permanent: false },
       {
         source: '/configurator',
         destination: `${CONFIGURATOR_URL}/?lang=de&return=${encodeURIComponent(SHOP_URL)}`,

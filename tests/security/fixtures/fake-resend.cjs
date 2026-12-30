@@ -1,0 +1,1 @@
+exports.Resend = globalThis.fakeResend;

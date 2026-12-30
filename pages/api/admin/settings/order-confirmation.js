@@ -3,7 +3,7 @@
  */
 import { createClient } from '@supabase/supabase-js';
 import { requireRole } from '../../../../lib/auth-helpers';
-import { readConfirmationSetting, settingValue, SETTING_KEY } from '../../../../lib/email/confirmationSetting.js';
+import { readConfirmationSetting, saveConfirmationSetting } from '../../../../lib/email/confirmationSetting.js';
 
 const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 
@@ -14,11 +14,8 @@ export default async function handler(req, res) {
   if (req.method === 'PUT') {
     const { enabled } = req.body || {};
     if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled muss true oder false sein' });
-    const { error } = await supabase.from('shop_settings').upsert(
-      { key: SETTING_KEY, value: settingValue(enabled), updated_by: String(user.id || ''), updated_at: new Date().toISOString() },
-      { onConflict: 'key' },
-    );
-    if (error) return res.status(503).json({ error: 'Der Schalter konnte nicht gespeichert werden. Ist er schon eingerichtet?' });
+    const saved = await saveConfirmationSetting(supabase, enabled, String(user.id || '')).catch(() => false);
+    if (!saved) return res.status(503).json({ error: 'Der Schalter konnte nicht gespeichert werden.' });
   } else if (req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
   }

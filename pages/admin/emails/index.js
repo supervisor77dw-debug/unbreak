@@ -44,10 +44,11 @@ export default function EmailSettingsPage() {
 
   return (
     <AdminLayout>
+      <div className="emails">
       <h1>E-Mails</h1>
       <h2>Bestellbestätigung an Kunden</h2>
       <p data-state={setting?.state}>Zustand: <strong>{setting ? STATE[setting.state] : 'wird geladen'}</strong></p>
-      {setting && !setting.available && <p>Der Schalter ist noch nicht eingerichtet; Bestätigungen werden wie bisher versendet.</p>}
+      {setting && !setting.available && <p>Der Speicher des Schalters ist gerade nicht erreichbar. Kundenbestätigungen warten so lange.</p>}
       <button type="button" onClick={toggle} disabled={busy || !setting?.available}>
         {setting?.state === 'on' ? 'Ausschalten' : 'Einschalten'}
       </button>
@@ -63,6 +64,15 @@ export default function EmailSettingsPage() {
         </section>
       )}
       <p>Die interne Meldung „Neue Bestellung“ wird von diesem Schalter nicht berührt.</p>
+      {/* the admin theme is dark: without own colours the headings and texts cannot be read */}
+      <style jsx>{`
+        .emails { max-width: 720px; padding: 24px; color: #e8e8e8; line-height: 1.5; overflow-wrap: anywhere; }
+        .emails h1, .emails h2 { color: #fff; }
+        .emails button { min-height: 44px; padding: 10px 24px; border: 0; border-radius: 6px; background: #0d6666; color: #fff; font-size: 16px; cursor: pointer; }
+        .emails button:disabled { background: #555; cursor: not-allowed; }
+        .emails [role='alert'] { color: #ff9a9a; }
+      `}</style>
+      </div>
     </AdminLayout>
   );
 }

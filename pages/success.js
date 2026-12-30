@@ -32,7 +32,11 @@ export default function Success() {
   }, []);
 
   useEffect(() => {
-    if (!session_id) return;
+    if (!session_id) {
+      // opened by hand or with a cut-off address: say so instead of spinning for ever
+      if (router.isReady) { setError('none'); setLoading(false); }
+      return;
+    }
 
     const finalize = async () => {
       try {
@@ -69,13 +73,20 @@ export default function Success() {
         }
 
         if (!response.ok) {
+          if (data.error === 'Payment not completed') {
+            setError('unpaid');
+            setLoading(false);
+            return;
+          }
           throw new Error(data.error || 'Finalize failed');
         }
 
-        if (data.cleared) {
+        // once per payment: reloading this page must not empty a cart filled since then
+        if (data.cleared && localStorage.getItem('unbreak_cleared_session') !== session_id) {
           // Clear cart (only after payment verified)
           const cart = getCart();
           cart.clear();
+          localStorage.setItem('unbreak_cleared_session', session_id);
           
           if (isPreview) {
             console.log('[SUCCESS] cart cleared');
@@ -103,7 +114,7 @@ export default function Success() {
     };
 
     finalize();
-  }, [session_id]);
+  }, [session_id, router.isReady]);
 
   if (loading) {
     return (
@@ -131,6 +142,26 @@ export default function Success() {
             <p>Loading...</p>
           </div>
         </div>
+      );
+    }
+
+    if (error === 'unpaid' || error === 'none') {
+      return (
+        <>
+          <Head>
+            <title>{ts(`success.${error}.heading`)} – UNBREAK ONE</title>
+            <meta name="robots" content="noindex, nofollow" />
+          </Head>
+          <div style={styles.container}>
+            <div style={styles.card}>
+              <h1 style={styles.title}>{ts(`success.${error}.heading`)}</h1>
+              <p style={styles.message}>{ts(`success.${error}.message`)}</p>
+              <button onClick={() => router.push(error === 'unpaid' ? '/cart' : '/shop')} style={styles.primaryButton}>
+                {ts(error === 'unpaid' ? 'success.unpaid.toCart' : 'success.error.backToShop')}
+              </button>
+            </div>
+          </div>
+        </>
       );
     }
 

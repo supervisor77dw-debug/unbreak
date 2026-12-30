@@ -14,6 +14,13 @@ const supabase = createClient(
 export default function CartPage() {
   const [cartItems, setCartItems] = useState([]);
   const [loading, setLoading] = useState(false);
+
+  // back from the payment page the browser may restore this page as it was left: free the button again
+  useEffect(() => {
+    const restored = event => { if (event.persisted) setLoading(false); };
+    window.addEventListener('pageshow', restored);
+    return () => window.removeEventListener('pageshow', restored);
+  }, []);
   const [error, setError] = useState(null);
   const [pricingSnapshot, setPricingSnapshot] = useState(null);
   const [loadingPricing, setLoadingPricing] = useState(false);

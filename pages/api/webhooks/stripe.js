@@ -1948,6 +1948,17 @@ async function handleCustomerUpdated(customer) {
 // ═══════════════════════════════════════════════════════════════════════════
 
 /**
+ * Bundle and preset orders keep their own lines (contents, configuration); shipping comes from Stripe.
+ */
+function catalogItems(order, stripeItems) {
+  if (!['bundle', 'preset'].includes(order.order_type) || !order.items?.length) return null;
+  // the order view reads other field names than the webhook writes; give it both
+  return [...order.items, ...stripeItems.filter(i => /^(versand|shipping)\b/i.test(i.name || ''))].map(i => ({
+    ...i, qty: i.quantity, unit_price_cents: i.price_cents, unitPrice: i.price_cents, totalPrice: i.line_total_cents,
+  }));
+}
+
+/**
  * Update simple_orders with Stripe session data
  * This is the CANONICAL SOURCE for orders
  */
@@ -2018,12 +2029,12 @@ async function updateSimpleOrderFromStripe(sessionId, session, extractedData) {
       paid_at: existingOrder.paid_at || new Date().toISOString(), // Preserve if already set
       updated_at: new Date().toISOString(),
       // CRITICAL: Update items and totals from Stripe
-      items: formattedItems.length > 0 ? formattedItems : existingOrder.items,
+      items: catalogItems(existingOrder, formattedItems) || (formattedItems.length > 0 ? formattedItems : existingOrder.items),
       total_amount_cents: totalAmountCents,
       subtotal_cents: subtotalCents,
       shipping_cents: shippingCents,
       // Note: product_name column doesn't exist - product info is in items array
-      product_sku: formattedItems[0]?.sku || existingOrder.product_sku,
+      product_sku: catalogItems(existingOrder, formattedItems)?.[0]?.sku || formattedItems[0]?.sku || existingOrder.product_sku,
     };
     
     console.log('📝 [SSOT] Update data:', {

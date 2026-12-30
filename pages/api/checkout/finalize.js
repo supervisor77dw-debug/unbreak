@@ -111,6 +111,8 @@ export default async function handler(req, res) {
       });
     }
 
+    const fromCart = !['bundle', 'preset'].includes(order.order_type);
+
     // 5. Check if already finalized (idempotency)
     if (order.status === 'paid' || order.status === 'completed') {
       console.log('[FINALIZE] Order already finalized:', orderId);
@@ -118,7 +120,7 @@ export default async function handler(req, res) {
         ok: true,
         already_finalized: true,
         order_id: orderId,
-        cleared: true,
+        cleared: fromCart,
         message: 'Order already processed',
       });
     }
@@ -213,7 +215,7 @@ export default async function handler(req, res) {
       order_number: order.order_number,
       total_amount_cents: order.total_amount_cents,
       customer_email: updateData.customer_email ? maskEmail(updateData.customer_email) : null,
-      cleared: true,
+      cleared: fromCart,
       message: 'Payment verified, order finalized',
       order: {
         id: order.id,

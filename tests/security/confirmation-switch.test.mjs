@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { after, before, beforeEach, test } from 'node:test';
+import { storage } from './fixtures/shop-rest.mjs';
 
 const require = createRequire(import.meta.url);
 const root = resolve(import.meta.dirname, '../..');
@@ -21,19 +22,22 @@ const SHOP = 'bestellungen@example.invalid';
 const CUSTOMER = 'kunde@example.invalid';
 
 // ---------- fake database ----------
-let tables, broken;
+let tables, broken, buckets;
 const reply = (status, body) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 async function database(input, init = {}) {
   const url = new URL(String(input.url || input));
   assert.equal(url.hostname, 'db.invalid', 'no other network access');
   const method = init.method || 'GET';
   const headers = new Headers(init.headers);
+  if (url.pathname.startsWith('/storage/v1/')) {
+    if (broken?.(method, 'storage', url.pathname)) return reply(500, { statusCode: '500', message: 'synthetic failure' });
+    return new Promise(done => storage(buckets, url.pathname.replace('/storage/v1/', ''), init.body || '', (status, body) => done(reply(status, body))));
+  }
   const name = url.pathname.replace('/rest/v1/', '');
   if (name.startsWith('rpc/')) return reply(200, 'UO-2026-000001');
   const body = init.body ? JSON.parse(init.body) : null;
   const fault = broken?.(method, name, body);
   if (fault) return reply(500, { code: 'XX000', message: 'synthetic failure' });
-  if (name === 'shop_settings' && !tables.shop_settings) return reply(404, { code: 'PGRST205', message: 'table not found' });
   const table = (tables[name] ||= []);
   const filters = [...url.searchParams].filter(([k]) => !['select', 'order', 'limit', 'offset', 'on_conflict', 'columns', 'or'].includes(k));
   const matches = row => filters.every(([k, f]) => {
@@ -91,6 +95,7 @@ after(() => { globalThis.fetch = realFetch; rmSync(tmp, { recursive: true, force
 
 beforeEach(() => {
   broken = null;
+  buckets = new Map();
   globalThis.__mails = [];
   globalThis.__rejectTo = null;
   globalThis.__loseTo = null;
@@ -99,7 +104,6 @@ beforeEach(() => {
   delete process.env.EMAILS_ENABLED;
   delete process.env.DISABLE_EMAILS;
   tables = {
-    shop_settings: [],
     simple_orders: [{ id: '00000000-0000-4000-8000-000000000001', order_number: 'DRAFT-aaaaaaaa', stripe_session_id: 'cs_test_1', status: 'pending',
       items: [], total_amount_cents: 1990, created_at: '2026-01-01T10:00:00.000Z', email_status: 'pending', email_last_error: null, customer_email_sent_at: null, admin_email_sent_at: null }],
   };
@@ -125,7 +129,9 @@ async function paid(handler = webhook, eventId = 'evt_1') {
 const order = () => tables.simple_orders[0];
 const mailsTo = address => globalThis.__mails.filter(m => [m.to].flat().includes(address)).length;
 // as the admin page writes it: "on again" carries the moment until which it was off
-const switchRow = enabled => [{ key: 'order_confirmation_email', value: enabled ? { enabled, offUntil: new Date().toISOString() } : { enabled } }];
+const stored = name => new Map([['shop-settings', { public: false, names: [`order-confirmation/${name}`] }]]);
+const switchRow = enabled => stored(`${new Date().toISOString().replaceAll(':', '-')}_${enabled ? 'on' : 'off'}`);
+const saved = () => [...buckets.values()].flatMap(b => b.names);
 const markLost = (method, table, body) => method === 'PATCH' && table === 'simple_orders' && 'email_status' in (body || {});
 
 // ---------- cases ----------
@@ -134,16 +140,22 @@ test('default on: no row sends both mails, as on the live state', async () => {
   assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [1, 1]);
   assert.equal(order().email_status, 'sent');
 });
-test('missing table: on, and the admin cannot save', async () => {
-  delete tables.shop_settings;
+test('nothing saved yet: on, and the first save creates one private store', async () => {
   await paid();
   assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [1, 1]);
   globalThis.__session = { user: { id: 'u1', role: 'ADMIN' } };
   const read = await call(settingsApi, 'GET');
-  assert.deepEqual([read.body.state, read.body.available], ['on', false]);
+  assert.deepEqual([read.body.state, read.body.available, buckets.size], ['on', true, 0]);
+  assert.equal((await call(settingsApi, 'PUT', { enabled: false })).body.state, 'off');
+  assert.deepEqual([...buckets.values()].map(bucket => bucket.public), [false]);
+});
+test('a missing store reported as an error still means on', async () => {
+  broken = (method, table, path) => table === 'storage' && path.includes('/object/list/');
+  await paid();
+  assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [1, 1]);
 });
 test('deliberately off: only the customer mail is held, the shop notice is unchanged', async () => {
-  tables.shop_settings = switchRow(false);
+  buckets = switchRow(false);
   assert.equal((await paid()).code, 200);
   assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [0, 1]);
   assert.equal(order().status, 'paid');
@@ -151,9 +163,9 @@ test('deliberately off: only the customer mail is held, the shop notice is uncha
   assert.equal(order().customer_email_sent_at, null);
 });
 test('repetition: same event again after switching on again sends nothing', async () => {
-  tables.shop_settings = switchRow(false);
+  buckets = switchRow(false);
   await paid();
-  tables.shop_settings = switchRow(true);
+  buckets = switchRow(true);
   await paid();
   await paid(webhook, 'evt_2');
   assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [0, 1]);
@@ -164,12 +176,12 @@ test('repetition with the switch on: one mail each', async () => {
   assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [1, 1]);
 });
 test('the gap of 1347: every status write lost while off, then on again, delivered three times', async () => {
-  tables.shop_settings = switchRow(false);
+  buckets = switchRow(false);
   broken = markLost;
   await paid();
   assert.equal(order().email_last_error, null);
   broken = null;
-  tables.shop_settings = switchRow(true);
+  buckets = switchRow(true);
   for (const id of ['evt_1', 'evt_1', 'evt_2']) await paid(webhook, id);
   assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [0, 1]);
   assert.equal(order().email_status, 'disabled');
@@ -185,9 +197,9 @@ test('off and on again through the admin page keeps older orders back and serves
   assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [1, 2]);
 });
 test('saving the switch is interrupted: it stays off', async () => {
-  tables.shop_settings = switchRow(false);
+  buckets = switchRow(false);
   globalThis.__session = { user: { id: 'u1', role: 'ADMIN' } };
-  broken = (method, table) => method === 'POST' && table === 'shop_settings';
+  broken = (method, table, path) => table === 'storage' && method === 'POST' && path.includes('/object/shop-settings/');
   assert.equal((await call(settingsApi, 'PUT', { enabled: true })).code, 503);
   broken = null;
   await paid();
@@ -201,10 +213,10 @@ test('interrupted between claim and send: no automatic second try, a person chec
   assert.equal(order().email_status, 'review');
 });
 test('unknown: a row the admin page did not write, or an order without date after an off period', async () => {
-  tables.shop_settings = [{ key: 'order_confirmation_email', value: { enabled: true } }];
+  buckets = stored('made-by-hand');
   assert.ok((await paid()).code >= 500);
   assert.equal(mailsTo(CUSTOMER), 0);
-  tables.shop_settings = switchRow(true);
+  buckets = switchRow(true);
   delete order().created_at;
   await paid();
   assert.equal(mailsTo(CUSTOMER), 0);
@@ -225,7 +237,7 @@ test('unchanged: a rejected confirmation is retried', async () => {
   assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [1, 1]);
 });
 test('switch unreadable: customer mail waits, Stripe is asked to retry, then it goes out once', async () => {
-  broken = (method, table) => table === 'shop_settings';
+  broken = (method, table) => table === 'storage';
   assert.ok((await paid()).code >= 500);
   assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [0, 1]);
   broken = null;
@@ -243,17 +255,17 @@ test('lost status feedback: final status write fails, nothing is sent twice and 
   assert.equal(order().email_status, 'review'); // sent, but the proof was lost
 });
 test('lost status feedback while off: the early mark is lost, the final one keeps the order held', async () => {
-  tables.shop_settings = switchRow(false);
+  buckets = switchRow(false);
   let lost = false;
   broken = (method, table, body) => !lost && method === 'PATCH' && body?.email_status === 'disabled' && (lost = true);
   await paid();
-  tables.shop_settings = switchRow(true);
+  buckets = switchRow(true);
   await paid();
   assert.equal(mailsTo(CUSTOMER), 0);
 });
 test('manual mail call respects the switch', async () => {
   globalThis.__session = { user: { id: 'u1', role: 'ADMIN' } };
-  tables.shop_settings = switchRow(false);
+  buckets = switchRow(false);
   const res = await call(manualMailApi, 'POST', { orderId: order().id, customerEmail: CUSTOMER, items: [] });
   assert.equal(res.body.held, true);
   assert.equal(globalThis.__mails.length, 0);
@@ -266,7 +278,7 @@ test('roles: only ADMIN reads or changes the switch', async () => {
       assert.equal(res.code, expected, `${session?.user.role || 'no session'} ${method}`);
     }
   }
-  assert.equal(tables.shop_settings.length, 0);
+  assert.equal(saved().length, 0);
   globalThis.__session = { user: { id: 'u1', role: 'ADMIN' } };
   assert.equal((await call(settingsApi, 'PUT', { enabled: 'false' })).code, 400);
   assert.equal((await call(settingsApi, 'PUT', { enabled: false })).body.state, 'off');
@@ -282,7 +294,7 @@ test('old configuration: DISABLE_EMAILS=true still holds both, as on the live st
   assert.equal(globalThis.__mails.length, 0);
 });
 test('way back: the live handler ignores the switch and sends as before', async () => {
-  tables.shop_settings = switchRow(false);
+  buckets = switchRow(false);
   await paid(baseWebhook);
   assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [1, 1]);
 });
