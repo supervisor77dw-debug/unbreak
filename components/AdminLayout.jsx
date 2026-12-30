@@ -72,6 +72,11 @@ export default function AdminLayout({ children }) {
                   <span className="icon">📦</span> Versandkosten
                 </Link>
               </li>
+              <li>
+                <Link href="/admin/emails" className={isActive('/admin/emails') ? 'active' : ''}>
+                  <span className="icon">✉️</span> E-Mails
+                </Link>
+              </li>
             </>
           )}
         </ul>

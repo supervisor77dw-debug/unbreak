@@ -5,6 +5,7 @@ import prisma from '../../../lib/prisma';
 import { calcConfiguredPrice } from '../../../lib/pricing/calcConfiguredPriceDB.js';
 import { countryToRegion } from '../../../lib/utils/shipping.js';
 import { sendEmail, sendOrderConfirmation } from '../../../lib/email/emailService';
+import { confirmationDecision, readConfirmationSetting, HELD_MARK } from '../../../lib/email/confirmationSetting.js';
 import { stripe, getWebhookSecret, IS_TEST_MODE } from '../../../lib/stripe-config.js';
 import { logDataSourceFingerprint } from '../../../lib/dataSourceFingerprint';
 import { assignOrderNumber, resolveOrderLanguage, splitOrderAmounts } from '../../../lib/orders/finalizeOrder.js';
@@ -2135,6 +2136,7 @@ async function sendOrderEmailsFromSimpleOrders(order, trace_id, eventMode, sourc
   console.log(`📧 [EMAIL_FLOW_START] IDEMPOTENT EMAIL SENDER`);
   console.log(`📧 [EMAIL_CONTEXT] order_id=${orderIdShort} trace_id=${trace_id || 'none'}`);
   console.log(`📧 [EMAIL_CONTEXT] source=${source} event_id=${stripeEventId || 'none'} claim_id=${claimId}`);
+  let held = String(order.email_last_error || '').startsWith(HELD_MARK);
   
   try {
     // 1. VALIDATION: Check required fields
@@ -2148,7 +2150,7 @@ async function sendOrderEmailsFromSimpleOrders(order, trace_id, eventMode, sourc
     // 2. Check DISABLE_EMAILS env
     if (process.env.DISABLE_EMAILS === 'true') {
       console.warn(`⚠️ [EMAIL] DISABLE_EMAILS=true - marking order ${orderIdShort}`);
-      await updateEmailStatus(orderId, 'disabled', 'DISABLE_EMAILS=true');
+      await updateEmailStatus(orderId, 'disabled', (held ? `${HELD_MARK}; ` : '') + 'DISABLE_EMAILS=true');
       return { customerSent: false, adminSent: false, reason: 'disabled' };
     }
     
@@ -2184,11 +2186,22 @@ async function sendOrderEmailsFromSimpleOrders(order, trace_id, eventMode, sourc
     // ═══════════════════════════════════════════════════════════════════
     let customerResult = { sent: false, error: null, id: null, skipped: false };
     
-    const customerClaim = await claimEmailSend(orderId, 'customer', claimId);
+    const decision = confirmationDecision(held ? { state: 'off' } : await readConfirmationSetting(supabase), order);
+    if (decision === 'hold') {
+      // written at once, so that an error further down cannot lose it
+      held = true;
+      await updateEmailStatus(orderId, 'disabled', HELD_MARK);
+    } else if (decision === 'retry') {
+      customerResult.error = 'confirmation switch could not be read';
+    }
+    
+    const customerClaim = decision === 'send'
+      ? await claimEmailSend(orderId, 'customer', claimId)
+      : { claimed: false, reason: decision };
     console.log(`📧 [EMAIL_CLAIM_RESULT] customer: claimed=${customerClaim.claimed} reason=${customerClaim.reason}`);
     
     if (!customerClaim.claimed) {
-      console.log(`⏭️ [EMAIL_SKIP] Customer email SKIPPED - already claimed/sent`);
+      console.log(`⏭️ [EMAIL_SKIP] Customer email SKIPPED - reason=${customerClaim.reason}`);
       customerResult.skipped = true;
     } else {
       // We have the claim - send the email
@@ -2361,9 +2374,13 @@ async function sendOrderEmailsFromSimpleOrders(order, trace_id, eventMode, sourc
     if (sentState?.customer_email_sent_at && sentState?.admin_email_sent_at) {
       updateData.email_status = 'sent';
       updateData.email_last_error = null;
+    } else if (held && sentState?.admin_email_sent_at) {
+      // complete as far as intended: no confirmation, no retry request
+      updateData.email_status = 'disabled';
+      updateData.email_last_error = HELD_MARK;
     } else {
       updateData.email_status = 'partial';
-      const errors = [];
+      const errors = held ? [HELD_MARK] : [];
       if (customerResult.error) errors.push(`Customer: ${customerResult.error}`);
       if (adminResult.error) errors.push(`Admin: ${adminResult.error}`);
       updateData.email_last_error = (errors.join('; ') || 'Email claim released').substring(0, 500);
@@ -2379,7 +2396,7 @@ async function sendOrderEmailsFromSimpleOrders(order, trace_id, eventMode, sourc
     // ═══════════════════════════════════════════════════════════════════
     console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
     console.log(`📧 [EMAIL_SUMMARY] order=${orderIdShort}`);
-    console.log(`📧 [EMAIL_SUMMARY] customer: ${customerResult.skipped ? 'SKIPPED (already sent)' : customerResult.sent ? '✅ SENT' : '❌ FAILED'}`);
+    console.log(`📧 [EMAIL_SUMMARY] customer: ${held ? 'HELD (switched off)' : customerResult.skipped ? 'SKIPPED (already sent)' : customerResult.sent ? '✅ SENT' : '❌ FAILED'}`);
     console.log(`📧 [EMAIL_SUMMARY] admin: ${adminResult.skipped ? 'SKIPPED (already sent)' : adminResult.sent ? '✅ SENT' : '❌ FAILED'}`);
     console.log(`📧 [EMAIL_SUMMARY] status=${updateData.email_status} claim_id=${claimId}`);
     console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
@@ -2394,7 +2411,7 @@ async function sendOrderEmailsFromSimpleOrders(order, trace_id, eventMode, sourc
     
   } catch (error) {
     console.error(`❌ [EMAIL_EXCEPTION] order=${orderIdShort}: ${error.message}`);
-    await updateEmailStatus(orderId, 'error', error.message);
+    await updateEmailStatus(orderId, 'error', (held ? `${HELD_MARK}; ` : '') + error.message);
     return { customerSent: false, adminSent: false, reason: 'exception', error: error.message };
   }
 }

@@ -8,6 +8,8 @@
 
 import { sendOrderConfirmation } from '../../../lib/email/emailService';
 import { requireAuth } from '../../../lib/auth-helpers';
+import { createClient } from '@supabase/supabase-js';
+import { readConfirmationSetting } from '../../../lib/email/confirmationSetting.js';
 
 // In-memory store for idempotency (prevents duplicate emails)
 const sentEmails = new Set();
@@ -63,6 +65,16 @@ export default async function handler(req, res) {
         success: true, 
         message: 'Email already sent (idempotent)',
         skipped: true 
+      });
+    }
+
+    // the admin switch applies to the manual call as well
+    const setting = await readConfirmationSetting(createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY));
+    if (setting.state !== 'on') {
+      return res.status(setting.state === 'off' ? 200 : 503).json({
+        success: false,
+        held: true,
+        message: setting.state === 'off' ? 'Order confirmation emails are switched off' : 'Email switch could not be read',
       });
     }
 
