@@ -1,7 +1,8 @@
-// Synthetic cases for the order confirmation switch, written for review. NOT YET EXECUTED.
+// Synthetic cases for the order confirmation switch.
 // Real handlers and real supabase client; database, Stripe, Resend and sign-in are in-process fakes.
 // Run only in an isolated environment without network and secrets:
-//   node --test tests/security/confirmation-switch.test.mjs
+//   node tests/security/confirmation-switch.test.mjs
+// (without --test: the handlers' log output breaks the test runner's channel)
 // Needs the repository's node_modules and the package "esbuild" (nothing is downloaded here).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
