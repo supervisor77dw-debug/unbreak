@@ -3,7 +3,7 @@
  */
 import { createClient } from '@supabase/supabase-js';
 import { requireRole } from '../../../../lib/auth-helpers';
-import { readConfirmationSetting, SETTING_KEY } from '../../../../lib/email/confirmationSetting.js';
+import { readConfirmationSetting, settingValue, SETTING_KEY } from '../../../../lib/email/confirmationSetting.js';
 
 const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 
@@ -15,7 +15,7 @@ export default async function handler(req, res) {
     const { enabled } = req.body || {};
     if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled muss true oder false sein' });
     const { error } = await supabase.from('shop_settings').upsert(
-      { key: SETTING_KEY, value: { enabled }, updated_by: String(user.id || ''), updated_at: new Date().toISOString() },
+      { key: SETTING_KEY, value: settingValue(enabled), updated_by: String(user.id || ''), updated_at: new Date().toISOString() },
       { onConflict: 'key' },
     );
     if (error) return res.status(503).json({ error: 'Der Schalter konnte nicht gespeichert werden. Ist er schon eingerichtet?' });

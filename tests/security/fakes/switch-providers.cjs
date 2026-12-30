@@ -13,7 +13,9 @@ class Stripe {
   }
 }
 class Resend {
-  constructor() { this.emails = { send: async mail => { globalThis.__mails.push(mail); return { data: { id: 'mail_fake' } }; } }; }
+  constructor() { this.emails = { send: async mail => {
+    if ([mail.to].flat().includes(globalThis.__rejectTo)) return { error: { name: 'validation_error', message: 'synthetic rejection' } };
+    globalThis.__mails.push(mail); return { data: { id: 'mail_fake' } }; } }; }
 }
 const NextAuth = () => () => {};
 module.exports = Stripe;

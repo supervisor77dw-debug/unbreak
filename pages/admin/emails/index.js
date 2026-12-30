@@ -30,7 +30,7 @@ export default function EmailSettingsPage() {
 
   async function toggle() {
     const enabled = setting.state !== 'on';
-    if (!enabled && !confirm('Bestellbestätigungen an Kunden ausschalten? Für Bestellungen in dieser Zeit wird nichts nachgesendet.')) return;
+    if (!enabled && !confirm('Bestellbestätigungen an Kunden ausschalten? Bestellungen, die bis zum Wiedereinschalten entstehen, werden nie automatisch bestätigt.')) return;
     setBusy(true);
     setMessage('');
     try {

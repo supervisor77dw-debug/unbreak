@@ -5,7 +5,7 @@ import prisma from '../../../lib/prisma';
 import { calcConfiguredPrice } from '../../../lib/pricing/calcConfiguredPriceDB.js';
 import { countryToRegion } from '../../../lib/utils/shipping.js';
 import { sendEmail, sendOrderConfirmation } from '../../../lib/email/emailService';
-import { confirmationDecision, readConfirmationSetting, HELD_MARK } from '../../../lib/email/confirmationSetting.js';
+import { confirmationDecision, readConfirmationSetting, HELD_MARK, ACCEPTED_MARK } from '../../../lib/email/confirmationSetting.js';
 import { stripe, getWebhookSecret, IS_TEST_MODE } from '../../../lib/stripe-config.js';
 import { logDataSourceFingerprint } from '../../../lib/dataSourceFingerprint';
 import { assignOrderNumber, resolveOrderLanguage, splitOrderAmounts } from '../../../lib/orders/finalizeOrder.js';
@@ -2371,16 +2371,25 @@ async function sendOrderEmailsFromSimpleOrders(order, trace_id, eventMode, sourc
       .eq('id', orderId)
       .single();
     
-    if (sentState?.customer_email_sent_at && sentState?.admin_email_sent_at) {
+    // The claim is taken before sending, so it proves nothing: "sent" needs an accepted send,
+    // from this run or recorded by an earlier one.
+    const accepted = customerResult.sent || order.email_status === 'sent'
+      || String(order.email_last_error || '').startsWith(ACCEPTED_MARK);
+    
+    if (accepted && sentState?.customer_email_sent_at && sentState?.admin_email_sent_at) {
       updateData.email_status = 'sent';
       updateData.email_last_error = null;
     } else if (held && sentState?.admin_email_sent_at) {
       // complete as far as intended: no confirmation, no retry request
       updateData.email_status = 'disabled';
       updateData.email_last_error = HELD_MARK;
+    } else if (sentState?.customer_email_sent_at && sentState?.admin_email_sent_at) {
+      // claimed, but no proof: never send again by itself, a person has to check
+      updateData.email_status = 'review';
+      updateData.email_last_error = 'confirmation send not proven';
     } else {
       updateData.email_status = 'partial';
-      const errors = held ? [HELD_MARK] : [];
+      const errors = held ? [HELD_MARK] : accepted ? [ACCEPTED_MARK] : [];
       if (customerResult.error) errors.push(`Customer: ${customerResult.error}`);
       if (adminResult.error) errors.push(`Admin: ${adminResult.error}`);
       updateData.email_last_error = (errors.join('; ') || 'Email claim released').substring(0, 500);

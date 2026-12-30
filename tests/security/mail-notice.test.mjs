@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { shopTranslations } from '../../lib/i18n-shop.js';
-import { mailState, orderSaved } from '../../lib/orders/mailNotice.js';
+import { confirmationLabel, mailState, orderSaved } from '../../lib/orders/mailNotice.js';
 
 const order = (email_status, email_sent = false) => ({ order_id: 'synthetic-1', email_status, email_sent });
 
@@ -24,6 +24,14 @@ test('without a stored order nothing is claimed', () => {
     assert.equal(orderSaved(lookup), false);
     assert.equal(mailState(lookup), 'unknown');
   }
+});
+test('staff see proof or a call to check, and a review never counts as sent', () => {
+  assert.match(confirmationLabel({ emailStatus: 'sent', customerEmailSentAt: 'x' }), /übergeben/);
+  assert.match(confirmationLabel({ emailStatus: 'disabled' }), /zurückgehalten/);
+  for (const value of [{}, { emailStatus: 'review', customerEmailSentAt: 'x' }, { emailStatus: 'sent' }, { emailStatus: 'pending', customerEmailSentAt: 'x' }]) {
+    assert.match(confirmationLabel(value), /manuell klären/);
+  }
+  assert.equal(mailState({ order_id: 's', email_status: 'review', email_sent: true }), 'unknown');
 });
 test('every state has a text and no page text promises a mail', () => {
   for (const lang of ['de', 'en']) {

@@ -91,13 +91,14 @@ after(() => { globalThis.fetch = realFetch; rmSync(tmp, { recursive: true, force
 beforeEach(() => {
   broken = null;
   globalThis.__mails = [];
+  globalThis.__rejectTo = null;
   globalThis.__session = null;
   delete process.env.EMAILS_ENABLED;
   delete process.env.DISABLE_EMAILS;
   tables = {
     shop_settings: [],
     simple_orders: [{ id: '00000000-0000-4000-8000-000000000001', order_number: 'DRAFT-aaaaaaaa', stripe_session_id: 'cs_test_1', status: 'pending',
-      items: [], total_amount_cents: 1990, email_status: 'pending', email_last_error: null, customer_email_sent_at: null, admin_email_sent_at: null }],
+      items: [], total_amount_cents: 1990, created_at: '2026-01-01T10:00:00.000Z', email_status: 'pending', email_last_error: null, customer_email_sent_at: null, admin_email_sent_at: null }],
   };
 });
 
@@ -120,7 +121,9 @@ async function paid(handler = webhook, eventId = 'evt_1') {
 }
 const order = () => tables.simple_orders[0];
 const mailsTo = address => globalThis.__mails.filter(m => [m.to].flat().includes(address)).length;
-const switchRow = enabled => [{ key: 'order_confirmation_email', value: { enabled } }];
+// as the admin page writes it: "on again" carries the moment until which it was off
+const switchRow = enabled => [{ key: 'order_confirmation_email', value: enabled ? { enabled, offUntil: new Date().toISOString() } : { enabled } }];
+const markLost = (method, table, body) => method === 'PATCH' && table === 'simple_orders' && 'email_status' in (body || {});
 
 // ---------- cases ----------
 test('default on: no row sends both mails, as on the live state', async () => {
@@ -157,6 +160,67 @@ test('repetition with the switch on: one mail each', async () => {
   await paid();
   assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [1, 1]);
 });
+test('the gap of 1347: every status write lost while off, then on again, delivered three times', async () => {
+  tables.shop_settings = switchRow(false);
+  broken = markLost;
+  await paid();
+  assert.equal(order().email_last_error, null);
+  broken = null;
+  tables.shop_settings = switchRow(true);
+  for (const id of ['evt_1', 'evt_1', 'evt_2']) await paid(webhook, id);
+  assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [0, 1]);
+  assert.equal(order().email_status, 'disabled');
+});
+test('off and on again through the admin page keeps older orders back and serves newer ones', async () => {
+  globalThis.__session = { user: { id: 'u1', role: 'ADMIN' } };
+  await call(settingsApi, 'PUT', { enabled: false });
+  await call(settingsApi, 'PUT', { enabled: true });
+  await paid();
+  assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [0, 1]);
+  tables.simple_orders[0] = { ...order(), created_at: new Date(Date.now() + 3600e3).toISOString(), email_status: 'pending', email_last_error: null, admin_email_sent_at: null, stripe_event_id: null };
+  await paid(webhook, 'evt_new');
+  assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [1, 2]);
+});
+test('saving the switch is interrupted: it stays off', async () => {
+  tables.shop_settings = switchRow(false);
+  globalThis.__session = { user: { id: 'u1', role: 'ADMIN' } };
+  broken = (method, table) => method === 'POST' && table === 'shop_settings';
+  assert.equal((await call(settingsApi, 'PUT', { enabled: true })).code, 503);
+  broken = null;
+  await paid();
+  assert.equal(mailsTo(CUSTOMER), 0);
+});
+test('interrupted between claim and send: no automatic second try, a person checks', async () => {
+  order().customer_email_sent_at = '2026-01-01T10:01:00.000Z';
+  await paid();
+  await paid();
+  assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [0, 1]);
+  assert.equal(order().email_status, 'review');
+});
+test('unknown: a row the admin page did not write, or an order without date after an off period', async () => {
+  tables.shop_settings = [{ key: 'order_confirmation_email', value: { enabled: true } }];
+  assert.ok((await paid()).code >= 500);
+  assert.equal(mailsTo(CUSTOMER), 0);
+  tables.shop_settings = switchRow(true);
+  delete order().created_at;
+  await paid();
+  assert.equal(mailsTo(CUSTOMER), 0);
+});
+test('unchanged: shop notice fails after the confirmation went out, retry ends as sent with one each', async () => {
+  globalThis.__rejectTo = SHOP;
+  assert.ok((await paid()).code >= 500);
+  globalThis.__rejectTo = null;
+  assert.equal((await paid()).code, 200);
+  assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [1, 1]);
+  assert.equal(order().email_status, 'sent');
+});
+test('unchanged: a rejected confirmation is retried', async () => {
+  globalThis.__rejectTo = CUSTOMER;
+  assert.ok((await paid()).code >= 500);
+  globalThis.__rejectTo = null;
+  await paid();
+  assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [1, 1]);
+});
 test('switch unreadable: customer mail waits, Stripe is asked to retry, then it goes out once', async () => {
   broken = (method, table) => table === 'shop_settings';
   assert.ok((await paid()).code >= 500);
@@ -173,6 +237,7 @@ test('lost status feedback: final status write fails, nothing is sent twice and 
   broken = null;
   await paid();
   assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [1, 1]);
+  assert.equal(order().email_status, 'review'); // sent, but the proof was lost
 });
 test('lost status feedback while off: the early mark is lost, the final one keeps the order held', async () => {
   tables.shop_settings = switchRow(false);

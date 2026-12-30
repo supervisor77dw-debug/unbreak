@@ -2,6 +2,7 @@ import { useRouter } from 'next/router';
 import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import AdminLayout from '../../../components/AdminLayout';
+import { confirmationLabel } from '../../../lib/orders/mailNotice';
 import { getColorHex, getColorDisplayName } from '../../../lib/configValidation';
 import { getPricingBreakdown, formatCurrency as formatPrice } from '../../../lib/utils/priceCalculator';
 
@@ -1235,6 +1236,10 @@ export default function OrderDetail() {
               <div>
                 <strong>Erstellt am:</strong>
                 <span>{formatDate(order.createdAt)}</span>
+              </div>
+              <div>
+                <strong>Bestätigung an Kunden:</strong>
+                <span>{confirmationLabel(order)}</span>
               </div>
             </div>
           </div>
