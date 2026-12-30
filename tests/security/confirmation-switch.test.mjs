@@ -78,7 +78,7 @@ before(() => {
       webhook: 'pages/api/webhooks/stripe.js', baseWebhook: 'tests/security/.tmp/live-webhook.js',
       settings: 'pages/api/admin/settings/order-confirmation.js', manual: 'pages/api/email/order.js',
     },
-    alias: { stripe: fake, resend: fake, '@prisma/client': fake, '@prisma/adapter-pg': fake, pg: fake, 'next-auth': auth, 'next-auth/next': auth },
+    alias: { stripe: fake, resend: fake, '@prisma/client': fake, '@prisma/adapter-pg': fake, pg: fake, 'next-auth': auth, 'next-auth/next': auth, 'next-auth/providers/credentials': auth },
     external: ['@supabase/supabase-js', 'micro'],
   });
   realFetch = globalThis.fetch;
