@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { shopTranslations } from '../../lib/i18n-shop.js';
-import { confirmationLabel, mailState, orderSaved } from '../../lib/orders/mailNotice.js';
+import { confirmationLabel, mailState, needsCheck, orderSaved } from '../../lib/orders/mailNotice.js';
 
 const order = (email_status, email_sent = false) => ({ order_id: 'synthetic-1', email_status, email_sent });
 
@@ -12,7 +12,8 @@ test('confirmed only with a written status "sent" and a send time', () => {
   assert.equal(mailState(order('sent', false)), 'unknown');
 });
 test('a send time alone is only a claim taken before sending', () => {
-  assert.equal(mailState(order('pending', true)), 'pending');
+  assert.equal(mailState(order('pending', true)), 'unknown');
+  assert.equal(mailState(order('pending', false)), 'pending');
 });
 test('held, failed, partial or missing status is unknown', () => {
   for (const status of ['disabled', 'blocked_no_email', 'error', 'partial', null, undefined, '']) {
@@ -32,6 +33,13 @@ test('staff see proof or a call to check, and a review never counts as sent', ()
     assert.match(confirmationLabel(value), /manuell klären/);
   }
   assert.equal(mailState({ order_id: 's', email_status: 'review', email_sent: true }), 'unknown');
+});
+test('an open end asks for a look and is shown as neither success nor failure', () => {
+  for (const value of [{ emailStatus: 'review' }, { emailStatus: 'partial' }, { emailStatus: 'error' }]) {
+    assert.equal(needsCheck(value), true);
+    assert.doesNotMatch(confirmationLabel(value), /gesendet|übergeben|gescheitert|fehlgeschlagen/);
+  }
+  assert.equal(needsCheck({ emailStatus: 'sent', customerEmailSentAt: 'x' }), false);
 });
 test('every state has a text and no page text promises a mail', () => {
   for (const lang of ['de', 'en']) {

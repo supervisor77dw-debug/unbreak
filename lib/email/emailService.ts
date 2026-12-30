@@ -34,6 +34,7 @@ export type EmailType =
   | 'test';
 
 export interface SendEmailParams {
+  noRetryWhenUnknown?: boolean; // no second attempt after a call that may have arrived
   type: EmailType;
   to: string | string[];
   subject: string;
@@ -45,7 +46,14 @@ export interface SendEmailParams {
   meta?: Record<string, any>;
 }
 
+// Answers that prove the provider did not take the mail. Anything else (network, server error,
+// a lost answer) means: nobody knows whether it goes out.
+const REJECTED = ['validation_error', 'invalid_from_address', 'invalid_parameter', 'invalid_attachment',
+  'missing_required_field', 'missing_api_key', 'invalid_api_key', 'restricted_api_key',
+  'rate_limit_exceeded', 'daily_quota_exceeded', 'monthly_quota_exceeded', 'not_found', 'method_not_allowed'];
+
 export interface EmailResult {
+  uncertain?: boolean;
   preview?: boolean;
   sent?: boolean;
   id?: string;
@@ -177,6 +185,7 @@ export async function sendEmail(params: SendEmailParams): Promise<EmailResult> {
   // 3. SEND VIA RESEND (ALWAYS - NO KILL-SWITCH)
   // ========================================
   
+  let handedOver = false; // true once the provider call has started
   try {
     console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
     console.log(`📧 [EMAIL SEND] Type: ${type}`);
@@ -228,6 +237,7 @@ export async function sendEmail(params: SendEmailParams): Promise<EmailResult> {
           await new Promise(resolve => setTimeout(resolve, delay));
         }
         
+        handedOver = true;
         result = await resend.emails.send({
           from: finalFrom,
           to: recipients,
@@ -250,7 +260,7 @@ export async function sendEmail(params: SendEmailParams): Promise<EmailResult> {
       } catch (sendError: any) {
         console.error(`❌ [SEND ERROR] Attempt ${attempt + 1} failed:`, sendError.message);
         // If last attempt, throw the error
-        if (attempt === maxRetries - 1) {
+        if (params.noRetryWhenUnknown || attempt === maxRetries - 1) {
           throw sendError;
         }
         attempt++;
@@ -280,6 +290,7 @@ export async function sendEmail(params: SendEmailParams): Promise<EmailResult> {
       return {
         sent: false,
         error: result.error.message || 'Unknown Resend API error',
+        uncertain: !REJECTED.includes(result.error.name),
       };
     }
 
@@ -309,6 +320,7 @@ export async function sendEmail(params: SendEmailParams): Promise<EmailResult> {
     return {
       sent: false,
       error: error.message,
+      uncertain: handedOver,
     };
   }
 }
@@ -897,6 +909,7 @@ ${localizedProductItems.map(item => `                <div style="padding: 12px 0
   // Send customer email
   const customerResult = await sendEmail({
     type: 'order-confirmation',
+    noRetryWhenUnknown: true,
     to: customerEmail,
     subject,
     html,

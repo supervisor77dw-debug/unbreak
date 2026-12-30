@@ -2,7 +2,7 @@ import { useRouter } from 'next/router';
 import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import AdminLayout from '../../../components/AdminLayout';
-import { confirmationLabel } from '../../../lib/orders/mailNotice';
+import { confirmationLabel, needsCheck } from '../../../lib/orders/mailNotice';
 import { getColorHex, getColorDisplayName } from '../../../lib/configValidation';
 import { getPricingBreakdown, formatCurrency as formatPrice } from '../../../lib/utils/priceCalculator';
 
@@ -1240,6 +1240,12 @@ export default function OrderDetail() {
               <div>
                 <strong>Bestätigung an Kunden:</strong>
                 <span>{confirmationLabel(order)}</span>
+                {needsCheck(order) && (
+                  <p data-needs-check>
+                    Nicht als gesendet und nicht als gescheitert werten. Vor einem neuen Versand im Versandprotokoll
+                    des Maildienstes nach Empfänger und Zeit suchen: gefunden, dann nicht erneut senden.
+                  </p>
+                )}
               </div>
             </div>
           </div>

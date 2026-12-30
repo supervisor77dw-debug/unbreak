@@ -52,6 +52,16 @@ export default function EmailSettingsPage() {
         {setting?.state === 'on' ? 'Ausschalten' : 'Einschalten'}
       </button>
       {message && <p role="alert">{message}</p>}
+      {setting && (
+        <section data-rollback>
+          <h2>Vor einem Rückbau der Website</h2>
+          <p>Der frühere Stand kennt diesen Schalter nicht und sendet bei erneuter Zustellung eines Stripe-Ereignisses.</p>
+          <p>{setting.rollback
+            ? `Bezahlte Bestellungen ohne Versandanspruch: ${setting.rollback.complete ? '' : 'mindestens '}${setting.rollback.count}`
+            : 'Offene Bestellungen nicht ermittelbar: keinen Rückbau freigeben.'}</p>
+          {setting.rollback?.orders.length > 0 && <p>{setting.rollback.orders.join(', ')}</p>}
+        </section>
+      )}
       <p>Die interne Meldung „Neue Bestellung“ wird von diesem Schalter nicht berührt.</p>
     </AdminLayout>
   );

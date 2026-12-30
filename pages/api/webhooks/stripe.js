@@ -2233,10 +2233,14 @@ async function sendOrderEmailsFromSimpleOrders(order, trace_id, eventMode, sourc
           sent: result.sent || !!result.id,
           id: result.id,
           error: result.error,
+          uncertain: Boolean(result.uncertain),
           skipped: false
         };
         
-        if (!customerResult.sent) {
+        if (customerResult.uncertain) {
+          // it may be on its way: keep the claim, so no retry sends it again; a person checks
+          console.log(`❓ [EMAIL_CUSTOMER] UNKNOWN - claim kept, no automatic resend`);
+        } else if (!customerResult.sent) {
           // Send failed - release claim for retry
           await releaseEmailClaim(orderId, 'customer');
           console.log(`❌ [EMAIL_CUSTOMER] FAILED - claim released for retry`);
@@ -2405,7 +2409,7 @@ async function sendOrderEmailsFromSimpleOrders(order, trace_id, eventMode, sourc
     // ═══════════════════════════════════════════════════════════════════
     console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
     console.log(`📧 [EMAIL_SUMMARY] order=${orderIdShort}`);
-    console.log(`📧 [EMAIL_SUMMARY] customer: ${held ? 'HELD (switched off)' : customerResult.skipped ? 'SKIPPED (already sent)' : customerResult.sent ? '✅ SENT' : '❌ FAILED'}`);
+    console.log(`📧 [EMAIL_SUMMARY] customer: ${held ? 'HELD (switched off)' : customerResult.skipped ? 'SKIPPED (already sent)' : customerResult.sent ? '✅ SENT' : customerResult.uncertain ? '❓ UNKNOWN' : '❌ FAILED'}`);
     console.log(`📧 [EMAIL_SUMMARY] admin: ${adminResult.skipped ? 'SKIPPED (already sent)' : adminResult.sent ? '✅ SENT' : '❌ FAILED'}`);
     console.log(`📧 [EMAIL_SUMMARY] status=${updateData.email_status} claim_id=${claimId}`);
     console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');

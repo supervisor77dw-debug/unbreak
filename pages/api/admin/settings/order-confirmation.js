@@ -24,5 +24,15 @@ export default async function handler(req, res) {
   }
 
   const setting = await readConfirmationSetting(supabase);
-  return res.status(200).json(setting);
+  return res.status(200).json({ ...setting, rollback: await openForRollback() });
+}
+
+// Read only. Paid orders for which the previous code would still send a confirmation if Stripe
+// delivered their event again. null: cannot be told, so no clearance for a rollback.
+async function openForRollback() {
+  const { data, error } = await supabase.from('simple_orders')
+    .select('order_number, email_status, paid_at').is('customer_email_sent_at', null);
+  if (error) return null;
+  const open = data.filter(order => order.paid_at && order.email_status !== 'sent');
+  return { count: open.length, complete: data.length < 1000, orders: open.slice(0, 50).map(order => order.order_number) };
 }

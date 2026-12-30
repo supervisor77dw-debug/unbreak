@@ -15,7 +15,10 @@ class Stripe {
 class Resend {
   constructor() { this.emails = { send: async mail => {
     if ([mail.to].flat().includes(globalThis.__rejectTo)) return { error: { name: 'validation_error', message: 'synthetic rejection' } };
-    globalThis.__mails.push(mail); return { data: { id: 'mail_fake' } }; } }; }
+    globalThis.__mails.push(mail);
+    // accepted, but the answer gets lost: as an error object (what resend 6.6 does) or as a throw
+    if ([mail.to].flat().includes(globalThis.__loseTo)) return { data: null, error: { name: 'application_error', message: 'Unable to fetch data' } };
+    if ([mail.to].flat().includes(globalThis.__throwTo)) throw new Error('synthetic timeout'); return { data: { id: 'mail_fake' } }; } }; }
 }
 const NextAuth = () => () => {};
 module.exports = Stripe;

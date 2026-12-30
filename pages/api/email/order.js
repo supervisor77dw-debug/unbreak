@@ -37,7 +37,8 @@ export default async function handler(req, res) {
       items, 
       totalAmount,
       language = 'de',
-      shippingAddress 
+      shippingAddress,
+      checked // the sender has looked in the provider's log first
     } = req.body;
 
     // Validation
@@ -69,12 +70,28 @@ export default async function handler(req, res) {
     }
 
     // the admin switch applies to the manual call as well
-    const setting = await readConfirmationSetting(createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY));
+    const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+    const setting = await readConfirmationSetting(supabase);
     if (setting.state !== 'on') {
       return res.status(setting.state === 'off' ? 200 : 503).json({
         success: false,
         held: true,
         message: setting.state === 'off' ? 'Order confirmation emails are switched off' : 'Email switch could not be read',
+      });
+    }
+
+    // a new send needs a look first, unless the order shows that nothing was ever tried
+    const { data: stored, error: storedError } = await supabase.from('simple_orders')
+      .select('customer_email_sent_at, email_status').eq('id', orderId).maybeSingle();
+    if (storedError) {
+      return res.status(503).json({ success: false, unknown: true, message: 'Order state could not be read' });
+    }
+    const untouched = stored && !stored.customer_email_sent_at && stored.email_status === 'pending';
+    if (!untouched && checked !== true) {
+      return res.status(409).json({
+        success: false,
+        needsCheck: true,
+        message: 'Check the provider log first: the confirmation may already have been sent. Repeat with checked=true.',
       });
     }
 
@@ -90,8 +107,16 @@ export default async function handler(req, res) {
       shippingAddress
     });
 
-    // Mark as sent (idempotency)
-    sentEmails.add(idempotencyKey);
+    // only a mail that was accepted counts as sent
+    if (result.preview || result.sent) sentEmails.add(idempotencyKey);
+
+    if (result.uncertain) {
+      return res.status(202).json({
+        success: false,
+        unknown: true,
+        message: 'Not known whether the confirmation goes out. Check the provider log before sending again.',
+      });
+    }
 
     if (result.preview) {
       return res.status(200).json({

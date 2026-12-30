@@ -92,6 +92,8 @@ beforeEach(() => {
   broken = null;
   globalThis.__mails = [];
   globalThis.__rejectTo = null;
+  globalThis.__loseTo = null;
+  globalThis.__throwTo = null;
   globalThis.__session = null;
   delete process.env.EMAILS_ENABLED;
   delete process.env.DISABLE_EMAILS;
@@ -282,4 +284,60 @@ test('way back: the live handler ignores the switch and sends as before', async 
   tables.shop_settings = switchRow(false);
   await paid(baseWebhook);
   assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [1, 1]);
+});
+
+// ---------- unknown delivery, manual send, way back ----------
+for (const mode of ['__loseTo', '__throwTo']) {
+  test(`answer lost (${mode}): handed over once, never repeated, neither sent nor failed`, async () => {
+    globalThis[mode] = CUSTOMER;
+    await paid();
+    globalThis[mode] = null;
+    await paid();
+    await paid(webhook, 'evt_2');
+    assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [1, 1]);
+    assert.equal(order().email_status, 'review');
+    assert.notEqual(order().customer_email_sent_at, null);
+  });
+}
+test('answer lost and shop notice rejected: only the shop notice is retried', async () => {
+  globalThis.__loseTo = CUSTOMER;
+  globalThis.__rejectTo = SHOP;
+  assert.ok((await paid()).code >= 500);
+  globalThis.__rejectTo = null;
+  await paid();
+  assert.deepEqual([mailsTo(CUSTOMER), mailsTo(SHOP)], [1, 1]);
+  assert.equal(order().email_status, 'review');
+});
+test('manual send: refused without a look, unknown answer is not a success and not remembered as sent', async () => {
+  globalThis.__session = { user: { id: 'u1', role: 'ADMIN' } };
+  order().email_status = 'review';
+  const body = { orderId: order().id, customerEmail: CUSTOMER, items: [] };
+  assert.equal((await call(manualMailApi, 'POST', body)).code, 409);
+  assert.equal(globalThis.__mails.length, 0);
+  globalThis.__loseTo = CUSTOMER;
+  const res = await call(manualMailApi, 'POST', { ...body, checked: true });
+  assert.deepEqual([res.code, res.body.success, res.body.unknown], [202, false, true]);
+  assert.equal((await call(manualMailApi, 'POST', body)).code, 409);
+});
+test('way back: the list names exactly the paid orders the live code could still mail, and changes nothing', async () => {
+  globalThis.__session = { user: { id: 'u1', role: 'ADMIN' } };
+  const paidAt = '2026-01-01T10:00:00.000Z';
+  tables.simple_orders = [
+    { id: 'a', order_number: 'UO-A', paid_at: paidAt, email_status: 'disabled', customer_email_sent_at: null },
+    { id: 'b', order_number: 'UO-B', paid_at: paidAt, email_status: 'review', customer_email_sent_at: paidAt },
+    { id: 'c', order_number: 'UO-C', paid_at: null, email_status: 'pending', customer_email_sent_at: null },
+  ];
+  const before = structuredClone(tables.simple_orders);
+  const res = await call(settingsApi, 'GET');
+  assert.deepEqual(res.body.rollback, { count: 1, complete: true, orders: ['UO-A'] });
+  assert.deepEqual(tables.simple_orders, before);
+  broken = (method, table) => table === 'simple_orders';
+  assert.equal((await call(settingsApi, 'GET')).body.rollback, null);
+});
+test('way back: the live handler does not repeat a claimed, unknown confirmation', async () => {
+  globalThis.__loseTo = CUSTOMER;
+  await paid();
+  globalThis.__loseTo = null;
+  await paid(baseWebhook);
+  assert.equal(mailsTo(CUSTOMER), 1);
 });
